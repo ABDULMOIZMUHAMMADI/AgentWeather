@@ -1,5 +1,7 @@
 requests
 pandas
+numpy
 python-dotenv
 scikit-learn
-hopsworks
+hopsworks[python]
+deltalake
