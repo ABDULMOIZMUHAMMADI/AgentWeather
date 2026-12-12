@@ -28,6 +28,18 @@ TARGET_MAP = {
 }
 RAIN_THRESHOLD_MM = 0.1
 
+# Hopsworks schema stable rakhne ke liye: ye columns int64, baqi sab float64.
+# (Warna kabhi int, kabhi double aane se "wrong type" error aata hai.)
+INT_COLS = ["hour", "day", "month", "dayofweek", "imputed_flag"]
+
+
+def enforce_dtypes(df: pd.DataFrame) -> pd.DataFrame:
+    for c in df.columns:
+        if c == "timestamp":
+            continue
+        df[c] = df[c].astype("int64") if c in INT_COLS else df[c].astype("float64")
+    return df
+
 
 def impute(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -97,4 +109,5 @@ def build_features(raw: pd.DataFrame) -> pd.DataFrame:
     rain_next = df["rain_mm_1h"].shift(-24)
     df["target_rain"] = (rain_next > RAIN_THRESHOLD_MM).astype(float).where(rain_next.notna())
 
+    df = enforce_dtypes(df)
     return df.reset_index()

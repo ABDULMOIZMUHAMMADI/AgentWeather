@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 FG_NAME = "weather_features"
-FG_VERSION = 2  # version 1 purane (Delta direct-write) tareeqe se bana tha
+FG_VERSION = 3  # v2 mein humidity/wind_deg/aqi galti se bigint ban gaye the; v3 mein sab float
 
 
 def get_fs():
