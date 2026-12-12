@@ -2,8 +2,15 @@ name: Hourly feature pipeline
 
 on:
   schedule:
-    - cron: "10 * * * *"   # har ghante, 10 minute par
+    # Hour ke shuru (:00) par GitHub par sab se zyada load hota hai, is liye off-peak minutes
+    - cron: "17 * * * *"
+    - cron: "47 * * * *"
   workflow_dispatch:        # manual run ke liye
+
+# Do runs ek saath na chalein (dono Hopsworks mein likhte hain)
+concurrency:
+  group: hourly-pipeline
+  cancel-in-progress: false
 
 jobs:
   ingest:
