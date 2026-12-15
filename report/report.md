@@ -57,20 +57,20 @@ All models predict the 24-hour-ahead value. The **naive baseline** is the value 
 **Registry rule:** a new model replaces the current one only if its **skill = RMSE / naive RMSE** is better. Raw RMSE is not comparable between days because the validation window moves every day, while skill normalises for how hard the window was.
 **Explainability:** SHAP (TreeExplainer on the Random Forest) per metric, shown on the dashboard.
 
-**Validation results [FILL from `training_output/results.csv`]**
+**Validation results** (validation window 30 Nov to 14 Dec 2026, 336 hourly rows; training 13 Sep to 29 Nov, 1857 rows; RMSE, lower is better; skill = best RMSE / naive RMSE)
 
-| Metric | Naive RMSE | Best model | Best RMSE | Skill |
-|---|---|---|---|---|
-| AQI | | | | |
-| Temperature | | | | |
-| Precipitation | | | | |
-| Rain probability | | | | |
-| Humidity | | | | |
-| UV index | | | | |
-| Wind speed | | | | |
-| Wind direction (deg) | | | | |
+| Metric | Naive RMSE | Ridge | RF | SARIMAX | LSTM | Best model | Skill |
+|---|---|---|---|---|---|---|---|
+| AQI | 29.74 | **23.06** | 25.16 | 30.65 | 28.04 | Ridge | 0.775 |
+| Temperature (°C) | **1.587** | 1.615 | 2.013 | 1.683 | 1.657 | Ridge (naive is better) | 1.018 |
+| Precipitation (mm) | 0.029 | **0.022** | 0.024 | n/a | 0.034 | Ridge | 0.749 |
+| Rain probability | 0.109 | 0.104 | **0.082** | n/a | 0.107 | Random Forest | 0.753 |
+| Humidity (%) | **12.04** | 12.30 | 14.15 | 12.68 | 16.89 | Ridge (naive is better) | 1.021 |
+| UV index | 0.209 | 0.209 | 0.216 | **0.181** | 0.226 | SARIMAX | 0.866 |
+| Wind speed (m/s) | 0.967 | 0.859 | **0.792** | 0.913 | 0.990 | Random Forest | 0.819 |
+| Wind direction (deg, circular) | 66.64 | 65.06 | 66.50 | n/a | **61.52** | LSTM | 0.923 |
 
-*Preliminary run (before the final training): every metric beat the naive baseline, AQI by about 23%.*
+Six of eight metrics beat the naive baseline; AQI improves most (about 22%). For temperature and humidity the 24-hour persistence baseline is very hard to beat in this window (strong, regular daily cycle, and a cooling trend that no model had seen in training), and the best model is within about 2% of it. These two models are registered anyway so that every metric has a model, and the Forecast Agent is the place to switch to the naive forecast if their live skill stays above 1. LSTM did not win on most metrics: with about 1,800 training rows, the simpler models generalise better. All eight best models were registered in the Hopsworks Model Registry as `weather_<metric>` (version 1).
 
 ## 7. Agents
 * **Forecast Agent** forecasts the newest 24 feature rows (24-hour curve) with the best registered model per metric. If a model cannot be loaded it falls back to the naive forecast and logs why. Every forecast goes to the Forecast Ledger (`forecast_ledger`).

@@ -357,11 +357,11 @@ def make_drift_node(store, now, trigger=github_trigger):
 
 
 # ============================================================ graph
-def build_graph(store, llm, now, trigger=github_trigger):
+def build_graph(store, llm, now, trigger=github_trigger, force_report=False):
     def route(state):
         last = state["shared"]["last_report_time"]
         due = last is None or now - pd.Timestamp(last) >= timedelta(hours=REPORT_EVERY_H)
-        return "report" if (state.get("new_alerts") or due) else "drift"
+        return "report" if (force_report or state.get("new_alerts") or due) else "drift"
 
     g = StateGraph(State)
     g.add_node("forecast", make_forecast_node(store, now))
@@ -388,10 +388,10 @@ def flush_llm_logs(store, llm):
     llm.records.clear()
 
 
-def run(store, llm, now):
+def run(store, llm, now, force_report=False):
     now = pd.Timestamp(now)
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
-    graph = build_graph(store, llm, now)
+    graph = build_graph(store, llm, now, force_report=force_report)
     out = graph.invoke({"run_time": now, "shared": load_shared(store, now), "notes": []})
     flush_llm_logs(store, llm)
     return out

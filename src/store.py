@@ -12,6 +12,8 @@ Logs (sab Feature Store mein, version 1):
   weather_reports : Weather Report Agent ki news-style reports
 """
 import os
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -63,11 +65,14 @@ def empty_log(name: str) -> pd.DataFrame:
     return coerce(name, pd.DataFrame({c: [] for c in LOGS[name]["cols"]}))
 
 
+WRITE_FAILURES = []   # is run mein jo log-writes fail hui
+
+
 class Store:
     """Interface."""
 
     def features(self, since=None) -> pd.DataFrame: ...
-    def read_log(self, name, since=None) -> pd.DataFrame: ...
+    def read_log(self, name, since=None, strict=False) -> pd.DataFrame: ...
     def write_log(self, name, df) -> None: ...
     def load_model(self, metric): ...   # -> (predictor, meta)
 
@@ -96,7 +101,7 @@ class LocalStore(Store):
             df = df[df["timestamp"] >= pd.Timestamp(since)]
         return df.reset_index(drop=True)
 
-    def read_log(self, name, since=None):
+    def read_log(self, name, since=None, strict=False):
         p = self.root / f"{name}.csv"
         if not p.exists():
             return empty_log(name)
@@ -137,21 +142,49 @@ class HopsStore(Store):
         df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
         return df.sort_values("timestamp").reset_index(drop=True)
 
-    def read_log(self, name, since=None):
-        try:
-            fg = self.fs.get_feature_group(name, version=LOG_VERSION)
-            df = fg.read()
-        except Exception:
-            return empty_log(name)   # pehli run: abhi bana hi nahi
+    def read_log(self, name, since=None, strict=False):
+        """strict=True (dashboard): network/timeout error par 3 koshish, phir exception (khali result samajh kar cache na ho).
+        'Table nahi bana / abhi data nahi' (normal) khali frame deta hai."""
+        df, last = None, None
+        for attempt in range(3 if strict else 1):
+            try:
+                fg = self.fs.get_feature_group(name, version=LOG_VERSION)
+                df = fg.read()
+                break
+            except Exception as e:
+                last = e
+                msg = str(e)
+                print(f"[WARN] read_log({name}): {type(e).__name__}: {msg[:200]}", file=sys.stderr)
+                normal = any(k in msg for k in ("No delta logs", "does not exist", "not found", "404"))
+                if normal or not strict:
+                    return empty_log(name)
+                time.sleep(3 * (attempt + 1))
+        if df is None:
+            if strict and last is not None:
+                raise last
+            return empty_log(name)
         return self._since(coerce(name, df), name, since) if len(df) else empty_log(name)
 
     def write_log(self, name, df):
+        """Kafka/Hopsworks kabhi time-out karta hai. 3 koshish; phir bhi fail ho to agent na gire:
+        failure WRITE_FAILURES mein jama hoti hai aur run_agents.py aakhir mein saaf likhta hai."""
         if df is None or len(df) == 0:
             return
-        fg = self.fs.get_or_create_feature_group(
-            name=name, version=LOG_VERSION, primary_key=["id"], event_time=LOGS[name]["time"],
-            stream=True, description=f"AgentWeather log: {name}")
-        fg.insert(coerce(name, df), write_options={"wait_for_job": False})
+        data = coerce(name, df)
+        last = None
+        for attempt in range(3):
+            try:
+                fg = self.fs.get_or_create_feature_group(
+                    name=name, version=LOG_VERSION, primary_key=["id"], event_time=LOGS[name]["time"],
+                    stream=True, description=f"AgentWeather log: {name}")
+                fg.insert(data, write_options={"wait_for_job": False})
+                return
+            except Exception as e:
+                last = e
+                print(f"[WARN] write_log({name}) koshish {attempt + 1}/3 fail: {type(e).__name__}: {str(e)[:150]}",
+                      file=sys.stderr)
+                time.sleep(5 * (attempt + 1))
+        WRITE_FAILURES.append(f"{name}: {type(last).__name__}: {str(last)[:150]}")
 
     def load_model(self, metric):
         import modeling as M
