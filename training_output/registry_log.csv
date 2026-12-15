@@ -1,9 +1,9 @@
 time,target,family,skill,action,reason
-2026-12-15T15:22:08+00:00,aqi,ridge,0.7754289159718128,registered,skill 0.775 (pehla model)
-2026-12-15T15:22:21+00:00,temp,ridge,1.0181535744936,registered,skill 1.018 (pehla model)
-2026-12-15T15:22:34+00:00,precip,ridge,0.749458614201371,registered,skill 0.749 (pehla model)
-2026-12-15T15:22:48+00:00,rain,rf,0.7526409349599463,registered,skill 0.753 (pehla model)
-2026-12-15T15:23:01+00:00,humidity,ridge,1.0210753714639738,registered,skill 1.021 (pehla model)
-2026-12-15T15:23:14+00:00,uv,sarimax,0.8664298127037882,registered,skill 0.866 (pehla model)
-2026-12-15T15:23:41+00:00,wind_speed,rf,0.8194530164404926,registered,skill 0.819 (pehla model)
-2026-12-15T15:24:10+00:00,wind_deg,lstm,0.9231412612185255,registered,skill 0.923 (pehla model)
+2026-12-15T16:20:35+00:00,aqi,ridge,0.7771268222438167,kept_old,naya skill 0.777 >= purana 0.775
+2026-12-15T16:20:36+00:00,temp,ridge,1.0213165154827615,kept_old,naya skill 1.021 >= purana 1.018
+2026-12-15T16:20:47+00:00,precip,ridge,0.7486860268266783,registered,skill 0.749 (purana 0.749)
+2026-12-15T16:20:57+00:00,rain,rf,0.7512646004654957,registered,skill 0.751 (purana 0.753)
+2026-12-15T16:20:58+00:00,humidity,ridge,1.0276964187437716,kept_old,naya skill 1.028 >= purana 1.021
+2026-12-15T16:20:58+00:00,uv,sarimax,0.8670804416632922,kept_old,naya skill 0.867 >= purana 0.866
+2026-12-15T16:21:11+00:00,wind_speed,rf,0.8149234037939789,registered,skill 0.815 (purana 0.819)
+2026-12-15T16:21:12+00:00,wind_deg,lstm,0.9620798605561263,kept_old,naya skill 0.962 >= purana 0.923
