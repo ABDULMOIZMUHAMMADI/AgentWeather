@@ -223,3 +223,6 @@ __marimo__/
 .streamlit/secrets.toml
 
 .env
+# AgentWeather: bade/dobara ban-ne wale model files
+training_output/models/
+models_local/

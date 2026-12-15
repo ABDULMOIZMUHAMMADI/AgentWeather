@@ -1,0 +1,112 @@
+# AgentWeather: Project Report
+
+**Author:** `<NAME>` &nbsp;|&nbsp; **City:** Karachi, Pakistan &nbsp;|&nbsp; **Repository:** `<REPO URL>` &nbsp;|&nbsp; **Dashboard:** `<DASHBOARD URL>`
+
+> Sections marked **[FILL]** need numbers from your final runs (see "How to fill the numbers" at the end).
+
+## 1. Overview
+AgentWeather forecasts six metrics for Karachi 24 hours ahead (AQI, temperature, precipitation as mm and rain probability, humidity, UV index, wind speed and direction). A GitHub Actions pipeline ingests data every hour into the Hopsworks Feature Store, models are retrained daily and registered in the Hopsworks Model Registry, and four LangGraph agents (Forecast, Alert, Weather Report, Drift) turn the forecasts into alerts, a news-style report and drift monitoring. A Streamlit dashboard shows everything.
+
+## 2. Data sources
+| Source | Used for | Role |
+|---|---|---|
+| Open-Meteo Forecast API (hourly) | temperature, humidity, pressure, precipitation, wind speed/direction, UV index | **Primary**, and the only source with hourly history for the backfill |
+| Open-Meteo Air Quality API | US AQI, PM2.5, PM10, NO₂, O₃ | **Primary** |
+| OpenWeather (current weather) | weather variables | **Fallback** if Open-Meteo has a gap; cross-check |
+| AQICN (nearest station) | AQI | **Fallback** and cross-check against a real monitoring station |
+
+**Fusion strategy: source priority.** The backfill (90 days, 12 Sep 2026 onward) can only come from Open-Meteo, so live data uses Open-Meteo first. Mixing station readings into live rows and model-based values into the training rows would create an artificial shift that the Drift Agent would flag. OpenWeather and AQICN only fill values that Open-Meteo did not return. AQICN pollutant values are sub-indices rather than µg/m³, so they are never mixed into the pollutant columns. Disagreements between sources are printed at each run.
+
+## 3. Imputation (documented strategy)
+Implemented in `src/features.py`:
+1. The series is re-indexed to a complete hourly grid, so missing hours become explicit NaNs.
+2. Missing precipitation is set to 0 (no report means no rain).
+3. Other variables use time-based linear interpolation for gaps up to 6 hours, then forward-fill up to 6 hours.
+4. Anything still missing gets the column median.
+5. An `imputed_flag` column marks every row that contained a filled value, so models and analysis can account for it.
+
+The 90-day Open-Meteo backfill had **no** gaps (0 imputed rows). Gaps come from live API downtime: the hourly job also re-fetches the last 72 hours from Open-Meteo, which fills hours missed because of API or scheduler problems.
+
+## 4. Features and targets
+* **Time:** hour, day, month, day of week, sin/cos of hour.
+* **Derived:** 6 h and 24 h rolling means (AQI, temperature, humidity, wind), 24 h rain sum, 1 h and 3 h rates of change (AQI, temperature, pressure), 24 h lags, wind direction as sin/cos.
+* **Targets:** each observation shifted 24 hours ahead. The newest 24 rows have no target and are used only for forecasting. Rain probability is the event "rain > 0.1 mm/h".
+
+## 5. Exploratory analysis (`eda_output/`)
+| Metric | Mean | Notes |
+|---|---|---|
+| AQI | 93 | 29% of hours above 100, 2.5% above 150; naive R² only 0.32, so the most room to improve |
+| Temperature | 27.5 °C | Non-stationary (ADF p = 0.26): Sep to Dec cooling trend; clear daily cycle |
+| Humidity | 62% | Strong daily cycle |
+| UV index | 1.5 | Zero at night, peaks at midday; naive R² 0.98 |
+| Wind | 2.5 m/s | Direction is circular and handled with sin/cos |
+| Precipitation | 0.004 mm/h | **Rain in only 0.6% of hours** (dry season), a very imbalanced target |
+
+## 6. Models
+All models predict the 24-hour-ahead value. The **naive baseline** is the value observed 24 hours earlier (persistence).
+
+| Family | Model | Notes |
+|---|---|---|
+| Baseline | Naive (value now = value in 24 h) | Required comparison |
+| Statistical | **SARIMAX** (2,0,0)(1,1,0,24) | Seasonal differencing handles the daily cycle and the non-stationary trend. Rolling forecasts use `results.extend()` (no refit per hour). Only for AQI, temperature, humidity, UV, wind speed |
+| Classical ML | **Ridge** (alpha by time-series CV) and **Random Forest** (300 trees) | Trained on the *change* from the current value, so the model starts from the naive forecast and learns corrections |
+| Deep learning | **LSTM** (TensorFlow/Keras, 64 units, 24 h window) | One multi-output network, trained on the same change targets, early stopping |
+
+**Evaluation:** time-based split, the last 14 days are validation and everything before is training, with a 24-hour gap so training targets do not overlap the validation period. Metrics: RMSE, MAE, R² (circular error for wind direction; ROC-AUC for rain probability when both classes occur).
+**Selection:** per metric, the best non-naive model by validation RMSE, then refit on train + validation before registering.
+**Registry rule:** a new model replaces the current one only if its **skill = RMSE / naive RMSE** is better. Raw RMSE is not comparable between days because the validation window moves every day, while skill normalises for how hard the window was.
+**Explainability:** SHAP (TreeExplainer on the Random Forest) per metric, shown on the dashboard.
+
+**Validation results [FILL from `training_output/results.csv`]**
+
+| Metric | Naive RMSE | Best model | Best RMSE | Skill |
+|---|---|---|---|---|
+| AQI | | | | |
+| Temperature | | | | |
+| Precipitation | | | | |
+| Rain probability | | | | |
+| Humidity | | | | |
+| UV index | | | | |
+| Wind speed | | | | |
+| Wind direction (deg) | | | | |
+
+*Preliminary run (before the final training): every metric beat the naive baseline, AQI by about 23%.*
+
+## 7. Agents
+* **Forecast Agent** forecasts the newest 24 feature rows (24-hour curve) with the best registered model per metric. If a model cannot be loaded it falls back to the naive forecast and logs why. Every forecast goes to the Forecast Ledger (`forecast_ledger`).
+* **Alert Agent** applies fixed rules (US EPA AQI, WHO UV, Beaufort wind, heat/cold, rain and humidity thresholds, three severities) to all six metrics. The LLM only writes the wording for three audiences, and the numbers come from the rules. Output is validated (JSON schema, all alerts present, minimum length), otherwise a template message is used.
+* **Weather Report Agent** writes one news-style report, daily and after any new alert, with a template fallback.
+* **Drift Agent** runs a **KS test** per feature (live 48 h vs training period; threshold 0.5) and compares **recent forecast RMSE with validation RMSE** (threshold 1.5×; 5× for the rain metrics). On drift it logs the event, opens a GitHub issue and triggers `daily_training.yml` through `repository_dispatch`, at most once per 24 hours.
+* **State between runs:** each run starts by loading the shared state from the logs (alerts already issued, last report time, last training trigger), so agents do not repeat themselves.
+
+## 8. Issues and fixes
+| Issue | Fix |
+|---|---|
+| Live APIs (OpenWeather/AQICN) and the historical backfill (Open-Meteo) disagreed (AQI 86 vs 162 in one reading; temperature +0.4 °C), which would look like drift | Open-Meteo became the primary source everywhere, with the other two as fallback and cross-check |
+| Hopsworks rejected inserts: `humidity`, `wind_deg`, `aqi` were created as `bigint` but later arrived as `double` | Explicit dtype enforcement for every column, and a new feature group version (v3). Log tables use strict schemas as well |
+| Writing a feature group from outside Hopsworks failed (`RPC listener disconnected`, HDFS) | Feature groups use `stream=True`, so data goes through Kafka |
+| GitHub's cron skipped or delayed runs (only 1 scheduled run in 16 h), leaving gaps | Self-healing ingestion (re-fetch the last 72 h each run), off-peak minutes (:17, :47), `concurrency` guard |
+| TensorFlow does not support the newest Python (3.14) | Project standardised on Python 3.11 |
+| Rain in 0.6% of hours, so classification metrics are unstable | Rain probability is evaluated with Brier/RMSE and ROC-AUC only when both classes occur; drift thresholds for rain metrics are wider |
+| Temperature and UV are very predictable, so the naive baseline is hard to beat | Models predict the *change* from the current value (starts at naive, improves on it) |
+| Normal seasonal change looked like drift (temperature KS about 0.41 against the first threshold of 0.45) | Data-drift threshold set to 0.5, and a 24 h cooldown on retraining triggers |
+| LLM output not guaranteed to be valid | JSON mode, schema validation, retries, then template fallback. Every attempt is logged |
+
+## 9. Agent performance [FILL after at least 3 days of running]
+Run `python src/report_stats.py` (it writes `report/agent_performance.md`) and paste or link the result. It contains:
+* **Alert quality:** alerts raised by metric/severity, share written by the LLM vs fallback, and **precision** (alerts whose threshold was really crossed within ±3 h of the predicted peak).
+* **Drift detection:** number of checks, drift events by type and metric, and actions taken.
+* **LLM call failures:** total calls, success rate, latency (mean, p95), failure reasons and how often the fallback was used.
+* **Forecast accuracy in production:** live RMSE and skill against the naive baseline from the Forecast Ledger.
+
+Observations to comment on: [FILL: which alerts were false alarms and why; whether drift events matched real changes; how often the LLM failed and whether fallbacks were good enough].
+
+## 10. Limitations and future work
+* Only about three months of history (Sep to Dec), so seasonal effects (monsoon rain, summer heat) are not learned; AQI is model-based (Open-Meteo) and under-estimated pollution peaks compared with an AQICN station.
+* One 24-hour horizon per run (a 24-hour curve is formed from the newest 24 origins).
+* More data (a year of backfill), station-based AQI as an extra feature, and probabilistic forecasts would improve rain and AQI.
+
+## How to fill the numbers
+1. `python src/training.py` → `training_output/results.csv`, `best_models.csv`, SHAP plots.
+2. After a few days of hourly runs: `python src/report_stats.py`.
+3. Take dashboard screenshots (Forecast, Agent activity, Drift) for the report.

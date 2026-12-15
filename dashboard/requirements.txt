@@ -1,0 +1,6 @@
+streamlit>=1.50
+pandas
+numpy
+python-dotenv
+hopsworks[python]
+deltalake

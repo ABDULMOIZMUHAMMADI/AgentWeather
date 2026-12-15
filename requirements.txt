@@ -3,5 +3,9 @@ pandas
 numpy
 python-dotenv
 scikit-learn
+scipy
+statsmodels
 hopsworks[python]
 deltalake
+langgraph
+groq
