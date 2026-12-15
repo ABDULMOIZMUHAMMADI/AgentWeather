@@ -1,0 +1,2 @@
+id,time,agent,model,status,error,latency_s,prompt_chars
+bc233c45-1d09-46d6-8ef5-816aa8265b56,2026-12-15 15:30:18.881605+00:00,report_agent,llama-3.3-70b-versatile,skipped,LLM disabled (--no-llm),0.0,1195

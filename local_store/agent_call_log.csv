@@ -1,0 +1,42 @@
+id,time,agent,model,prompt,response,latency_s,status,error,fallback_used
+bc233c45-1d09-46d6-8ef5-816aa8265b56,2026-12-15 15:30:18.881605+00:00,report_agent,llama-3.3-70b-versatile,"[SYSTEM]
+You are a news weather presenter writing for a Karachi, Pakistan audience. Write in a clear news style. Use ONLY the numbers provided and never invent data. Reply with JSON only.
+
+[USER]
+Write ONE news-style weather report (110-170 words) for the next 24 hours, covering temperature, humidity, rain, UV, wind and air quality, and mention the active alerts if any. Return JSON: {""headline"":""..."",""body"":""...""}
+
+FORECAST SUMMARY:
+{
+ ""window"": ""Fri 11 Dec, 10:00 PM to Sat 12 Dec, 09:00 PM PKT"",
+ ""temperature_c"": {
+  ""min"": 22.025897465179323,
+  ""max"": 28.129163268101063,
+  ""peak_at"": ""Sat 12 Dec, 01:00 PM PKT""
+ },
+ ""humidity_pct"": {
+  ""min"": 46.66899930026283,
+  ""max"": 79.51408994375338,
+  ""peak_at"": ""Sat 12 Dec, 07:00 AM PKT""
+ },
+ ""aqi"": {
+  ""min"": 74.17356217051713,
+  ""max"": 91.6984504561926,
+  ""peak_at"": ""Sat 12 Dec, 09:00 PM PKT"",
+  ""category_at_peak"": ""Moderate""
+ },
+ ""uv_index"": {
+  ""min"": 0.0,
+  ""max"": 4.824101411023169,
+  ""peak_at"": ""Sat 12 Dec, 01:00 PM PKT""
+ },
+ ""wind_speed_kmh"": {
+  ""avg"": 6.890983664058164,
+  ""max"": 8.739455412920412
+ },
+ ""wind_from"": ""NE"",
+ ""rain_chance_peak_pct"": 12.092364117364122,
+ ""rain_max_mm_per_h"": 0.020776473250687294
+}
+
+ACTIVE ALERTS:
+[]",,0.0,skipped,LLM disabled (--no-llm),True

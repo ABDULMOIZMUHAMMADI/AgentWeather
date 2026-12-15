@@ -1,0 +1,16 @@
+id,time,metric,drift_type,score,threshold,drifted,action_taken,detail
+17926fe5-f0d3-48ad-a357-8d16fcc2c35b,2026-12-15 15:00:00+00:00,aqi,data,0.3602630342883983,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+8bdf2f20-96d9-4fff-958f-7285926d9bd2,2026-12-15 15:00:00+00:00,temp,data,0.4055111946140598,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+a4bf99e8-1f85-4346-9f27-ed708452526f,2026-12-15 15:00:00+00:00,humidity,data,0.30718647252231096,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+184d3291-dbb6-4e98-9cf7-95fa419227dc,2026-12-15 15:00:00+00:00,uv,data,0.12541099107562237,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+7d3cd607-b757-447d-8e1d-d9e3040092c2,2026-12-15 15:00:00+00:00,wind_speed,data,0.13111593862533272,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+c0c5da86-b5c7-479f-a413-68a737750055,2026-12-15 15:00:00+00:00,precip,data,0.12798457804916236,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+810fd089-4a57-4707-ac56-9cf1a9cfd0d9,2026-12-15 15:00:00+00:00,wind_deg,data,0.3205534679818381,0.5,False,none,"KS stat, live n=48 vs train n=2129"
+18a7eb37-3571-4d6c-9a6e-818fb203e85f,2026-12-15 15:00:00+00:00,aqi,model,,,False,none,data kam ya model meta nahi (samples=0)
+d9dc8700-3829-4ee7-9340-3191e3cdb21d,2026-12-15 15:00:00+00:00,temp,model,,,False,none,data kam ya model meta nahi (samples=0)
+2d3bd0bd-44e9-4f2c-9c8b-ffbf55c3457b,2026-12-15 15:00:00+00:00,precip,model,,,False,none,data kam ya model meta nahi (samples=0)
+6b8c7c9f-4244-4fc0-8b9e-0636e5d79897,2026-12-15 15:00:00+00:00,rain,model,,,False,none,data kam ya model meta nahi (samples=0)
+bcaab49c-ed27-4e74-87b5-7716a047a927,2026-12-15 15:00:00+00:00,humidity,model,,,False,none,data kam ya model meta nahi (samples=0)
+189d8849-0886-40a7-9082-e577f6a589f6,2026-12-15 15:00:00+00:00,uv,model,,,False,none,data kam ya model meta nahi (samples=0)
+58a39015-0ffc-4dfb-bd9c-cff5fc04fac0,2026-12-15 15:00:00+00:00,wind_speed,model,,,False,none,data kam ya model meta nahi (samples=0)
+bb1d8d56-69f8-4ae1-8b05-cd0f40f3662d,2026-12-15 15:00:00+00:00,wind_deg,model,,,False,none,data kam ya model meta nahi (samples=0)

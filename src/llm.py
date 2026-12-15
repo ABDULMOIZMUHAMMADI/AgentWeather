@@ -11,7 +11,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"   # GROQ_MODEL env se badal sakte ho
+DEFAULT_MODEL = "openai/gpt-oss-120b"   # llama-3.3-70b Groq ne 16 Aug 2026 ko band kar diya. GROQ_MODEL env se badal sakte ho
 MAX_LOG_CHARS = 8000
 
 
@@ -70,10 +70,15 @@ class LLM:
         for attempt in range(self.retries + 1):
             t0 = time.time()
             try:
+                extra = {}
+                if "gpt-oss" in self.model:
+                    # reasoning model: sochne ke tokens bhi max_tokens mein ginay jate hain
+                    extra["extra_body"] = {"reasoning_effort": "low"}
                 r = self.client.chat.completions.create(
-                    model=self.model, temperature=0.3, max_tokens=1200,
+                    model=self.model, temperature=0.3, max_tokens=4000,
                     response_format={"type": "json_object"},
-                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    **extra)
                 text = r.choices[0].message.content or ""
                 obj = extract_json(text)
                 if validate is not None and not validate(obj):
