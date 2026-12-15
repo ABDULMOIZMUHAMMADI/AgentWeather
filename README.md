@@ -2,7 +2,7 @@
 
 An end-to-end, serverless ML system that forecasts **six metrics 24 hours ahead for Karachi**: AQI, temperature, precipitation (mm and rain probability), humidity, UV index and wind (speed and direction). A **LangGraph agent layer** turns the forecasts into alerts and a news-style report and watches for data/model drift. Every agent decision is logged.
 
-> **Live dashboard:** `<PASTE STREAMLIT URL HERE>`  
+> **Live dashboard:** `https://agentweather-abdulmoizmuhammadi.streamlit.app/`  
 > **Report:** [`report/report.md`](report/report.md)
 
 ## Architecture

@@ -1,6 +1,6 @@
 # AgentWeather: Project Report
 
-**Author:** `<NAME>` &nbsp;|&nbsp; **City:** Karachi, Pakistan &nbsp;|&nbsp; **Repository:** `<REPO URL>` &nbsp;|&nbsp; **Dashboard:** `<DASHBOARD URL>`
+**Author:** `<NAME>` &nbsp;|&nbsp; **City:** Karachi, Pakistan &nbsp;|&nbsp; **Repository:** `https://github.com/ABDULMOIZMUHAMMADI/AgentWeather` &nbsp;|&nbsp; **Dashboard:** `https://agentweather-abdulmoizmuhammadi.streamlit.app/`
 
 > Sections marked **[FILL]** need numbers from your final runs (see "How to fill the numbers" at the end).
 
@@ -85,7 +85,7 @@ Six of eight metrics beat the naive baseline; AQI improves most (about 22%). For
 | Live APIs (OpenWeather/AQICN) and the historical backfill (Open-Meteo) disagreed (AQI 86 vs 162 in one reading; temperature +0.4 °C), which would look like drift | Open-Meteo became the primary source everywhere, with the other two as fallback and cross-check |
 | Hopsworks rejected inserts: `humidity`, `wind_deg`, `aqi` were created as `bigint` but later arrived as `double` | Explicit dtype enforcement for every column, and a new feature group version (v3). Log tables use strict schemas as well |
 | Writing a feature group from outside Hopsworks failed (`RPC listener disconnected`, HDFS) | Feature groups use `stream=True`, so data goes through Kafka |
-| GitHub's cron skipped or delayed runs (only 1 scheduled run in 16 h), leaving gaps | Self-healing ingestion (re-fetch the last 72 h each run), off-peak minutes (:17, :47), `concurrency` guard |
+| GitHub's cron skipped or delayed runs (only 1 scheduled run in 16 h; after the fix, gaps of several hours still occur on the free plan, so the dashboard's "Last update" can be a few hours old) | Self-healing ingestion (re-fetch the last 72 h each run), so no data is lost; off-peak minutes (:17, :47); two cron entries; `concurrency` guard. Residual limitation: GitHub does not guarantee scheduled runs, so "hourly" is best effort. An external trigger (cron-job.org calling `workflow_dispatch`) would make it reliable |
 | TensorFlow does not support the newest Python (3.14) | Project standardised on Python 3.11 |
 | Rain in 0.6% of hours, so classification metrics are unstable | Rain probability is evaluated with Brier/RMSE and ROC-AUC only when both classes occur; drift thresholds for rain metrics are wider |
 | Temperature and UV are very predictable, so the naive baseline is hard to beat | Models predict the *change* from the current value (starts at naive, improves on it) |
