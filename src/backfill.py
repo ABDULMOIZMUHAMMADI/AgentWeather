@@ -1,6 +1,6 @@
-"""Din 2: purana data (Open-Meteo) lao, features + targets banao, Hopsworks mein save karo.
+"""Day 2: fetch historical data (Open-Meteo), build features + targets, save to Hopsworks.
 
-Chalane ka tareeqa:  python src/backfill.py
+How to run:  python src/backfill.py
 """
 from datetime import datetime, timezone
 
@@ -11,7 +11,7 @@ from features import build_features
 from utils import get_fg, get_fs
 
 LAT, LON = 24.86, 67.01  # Karachi
-DAYS = 90  # Open-Meteo past_days ki limit 92 hai
+DAYS = 90  # Open-Meteo past_days limit is 92
 
 
 def fetch_weather(days: int) -> pd.DataFrame:
@@ -60,18 +60,18 @@ def main():
     raw["timestamp"] = pd.to_datetime(raw["timestamp"], utc=True)
 
     now_hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    raw = raw[raw["timestamp"] <= now_hour]  # future hours hata do
+    raw = raw[raw["timestamp"] <= now_hour]  # drop future hours
     print("Raw rows:", len(raw), "| range:", raw["timestamp"].min(), "->", raw["timestamp"].max())
     print("Missing values per column:\n", raw.isna().sum()[raw.isna().sum() > 0])
 
     feats = build_features(raw)
     print("Feature rows:", len(feats), "| columns:", len(feats.columns))
-    print("Rows without target (sirf forecast ke liye):", feats["target_aqi"].isna().sum())
+    print("Rows without target (only for forecasting):", feats["target_aqi"].isna().sum())
 
     fs = get_fs()
     fg = get_fg(fs)
     fg.insert(feats, write_options={"wait_for_job": True})
-    print("Hopsworks mein save ho gaya:", len(feats), "rows")
+    print("Saved to Hopsworks:", len(feats), "rows")
 
 
 if __name__ == "__main__":

@@ -1,20 +1,20 @@
-"""Din 4: Training pipeline.
+"""Day 4: training pipeline.
 
-Chalane ka tareeqa:
-    python src/training.py                     # Hopsworks se data, models Model Registry mein
-    python src/training.py --csv eda_output/data_snapshot.csv --no-registry   # bina Hopsworks ke test
-    python src/training.py --skip-lstm --skip-sarimax                         # jaldi test (sirf Ridge/RF)
+How to run:
+    python src/training.py                     # data from Hopsworks, models into the Model Registry
+    python src/training.py --csv eda_output/data_snapshot.csv --no-registry   # test without Hopsworks
+    python src/training.py --skip-lstm --skip-sarimax                         # quick test (Ridge/RF only)
 
-Kya hota hai:
-  1. Feature Store se features + targets uthao (newest 24 rows ka target nahi hota, wo sirf forecast ke liye)
-  2. TIME-BASED split: aakhri 14 din = validation, usse pehle ka data = train (beech mein 24 ghante ka gap,
-     taake train ke targets validation period mein na jhankein)
-  3. Har target ke liye 5 models: naive baseline (24 ghante pehle wali value), Ridge, Random Forest,
+What it does:
+  1. Load features + targets from the Feature Store (the newest 24 rows have no target; they are only for forecasting)
+  2. TIME-BASED split: last 14 days = validation, everything before = train (with a 24-hour gap in between,
+     so train targets do not reach into the validation period)
+  3. 5 models per target: naive baseline (value from 24 hours ago), Ridge, Random Forest,
      SARIMAX, LSTM. Metrics: RMSE, MAE, R2
-  4. Har target ka best model (naive ke ilawa) chuno, train+validation dono par dobara fit karo
-  5. Model Registry: purane model ko sirf tab replace karo jab naya validation par behtar ho
-     ("behtar" = naive baseline ke muqable skill, kyunki har din validation window badal jati hai)
-  6. SHAP (Random Forest par) har target ke liye
+  4. Pick the best model per target (naive excluded) and refit it on train + validation
+  5. Model Registry: replace the old model only if the new one is better on validation
+     ("better" = skill against the naive baseline, because the validation window moves every day)
+  6. SHAP (on the Random Forest) for every target
 """
 import argparse
 import json
@@ -55,16 +55,16 @@ def clean(x):
 
 
 def register_if_better(mr, name, folder, meta):
-    """Hopsworks Model Registry: naya model tab hi save hota hai jab skill behtar ho."""
+    """Hopsworks Model Registry: a new model is saved only if its skill is better."""
     model_name = f"weather_{name}"
     try:
         best = mr.get_best_model(model_name, "skill", "min")
         old = (best.training_metrics or {}).get("skill")
     except Exception:
-        best, old = None, None  # pehle koi model nahi tha
+        best, old = None, None  # there was no model before
     new = meta["skill"]
     if old is not None and not (new < old):
-        return "kept_old", f"naya skill {new:.3f} >= purana {old:.3f}"
+        return "kept_old", f"new skill {new:.3f} >= old {old:.3f}"
     metrics = {k: clean(v) for k, v in dict(
         score=meta["score"], rmse=meta["metrics"]["rmse"], mae=meta["metrics"]["mae"],
         r2=meta["metrics"].get("r2"), skill=meta["skill"], naive_rmse=meta["naive_rmse"]).items()}
@@ -73,7 +73,7 @@ def register_if_better(mr, name, folder, meta):
                                description=f"24h-ahead {name} forecast ({meta['family']}), "
                                            f"trained until {meta['trained_until']}")
     m.save(str(folder), keep_original_files=True)
-    return "registered", f"skill {new:.3f}" + (f" (purana {old:.3f})" if old is not None else " (pehla model)")
+    return "registered", f"skill {new:.3f}" + (f" (old {old:.3f})" if old is not None else " (first model)")
 
 
 def shap_step(rf_models, df, val, out_dir):
@@ -104,12 +104,12 @@ def shap_step(rf_models, df, val, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--csv", help="Hopsworks ke bajaye CSV se data (test ke liye)")
+    ap.add_argument("--csv", help="read data from a CSV instead of Hopsworks (for tests)")
     ap.add_argument("--out-dir", default=str(ROOT / "training_output"))
     ap.add_argument("--val-days", type=int, default=14)
     ap.add_argument("--skip-lstm", action="store_true")
     ap.add_argument("--skip-sarimax", action="store_true")
-    ap.add_argument("--no-refit", action="store_true", help="winner ko train+val par dobara fit mat karo")
+    ap.add_argument("--no-refit", action="store_true", help="do not refit the winner on train+val")
     ap.add_argument("--no-registry", action="store_true")
     ap.add_argument("--no-shap", action="store_true")
     a = ap.parse_args()
@@ -125,7 +125,7 @@ def main():
     val = labeled[-val_n:]
     train = labeled[: -val_n - M.HORIZON]
     if len(train) < 24 * 7:
-        sys.exit(f"Training data bohat kam hai ({len(train)} rows). Kam az kam 7 din chahiye.")
+        sys.exit(f"Not enough training data ({len(train)} rows). At least 7 days are needed.")
     ts = df["timestamp"]
     print(f"Rows: {len(df)} | labeled: {len(labeled)} | forecast-only (no target): {len(df) - len(labeled)}")
     print(f"Train: {len(train)} rows ({ts[train[0]]:%d %b} -> {ts[train[-1]]:%d %b}) | "
@@ -141,7 +141,7 @@ def main():
         print(f"  {name:11s} {fam:8s} RMSE={m['rmse']:9.4f}  MAE={m['mae']:9.4f}  R2={m.get('r2', float('nan')):7.3f}"
               f"  ({secs:.0f}s)")
 
-    # ---------- 1) naive, Ridge, Random Forest, SARIMAX (har target alag)
+    # ---------- 1) naive, Ridge, Random Forest, SARIMAX (one per target)
     for name, cfg in M.TARGETS.items():
         t = time.time(); p = M.fit_naive(name)
         record(name, "naive", p.predict(df, val), time.time() - t); fitted[(name, "naive")] = p
@@ -156,7 +156,7 @@ def main():
             except Exception as e:
                 print(f"  {name:11s} sarimax  FAILED: {e}")
 
-    # ---------- 2) LSTM (ek model, sab targets)
+    # ---------- 2) LSTM (one model, all targets)
     lstm_epochs = None
     if not a.skip_lstm:
         try:
@@ -167,16 +167,16 @@ def main():
                 record(name, "lstm", allp[name], secs / len(M.TARGETS))
                 fitted[(name, "lstm")] = M.LstmPredictor(name, shared)
             print(f"  (LSTM best epoch: {lstm_epochs})")
-        except Exception as e:  # tensorflow install/DLL masla ho to baqi models phir bhi chalein
+        except Exception as e:  # if TensorFlow / DLL is broken, the other models still run
             print(f"  LSTM skip: {type(e).__name__}: {str(e)[:150]}")
-            print("  (pip install tensorflow  | Python 3.11 chahiye. Ya --skip-lstm se is step ko chhor do.)")
+            print("  (pip install tensorflow  | needs Python 3.11. Or skip this step with --skip-lstm.)")
 
     res = pd.DataFrame(rows)
     naive = res[res.family == "naive"].set_index("target")["rmse"]
     res["skill"] = res.apply(lambda r: r.rmse / naive[r.target] if naive[r.target] > 0 else np.nan, axis=1)
     res.to_csv(out / "results.csv", index=False)
 
-    # ---------- 3) har target ka best model (naive ke ilawa)
+    # ---------- 3) best model per target (naive excluded)
     best_rows, final = [], {}
     all_labeled = labeled
     need_lstm_refit = False
@@ -191,7 +191,7 @@ def main():
 
     shared_final = None
     if need_lstm_refit:
-        print("\nLSTM ko train+validation par dobara fit kar raha hoon ...")
+        print("\nRefitting the LSTM on train+validation ...")
         shared_final = M.fit_lstm(df, all_labeled, epochs=max(lstm_epochs or 20, 5))
 
     print("\nRefit + save ...")
@@ -217,10 +217,10 @@ def main():
         folder = out / "models" / name
         M.save_artifact(pred, folder, meta)
         final[name] = (folder, dict(meta, family=fam))
-        print(f"  {name:11s} -> {fam:8s} skill={b.skill:.3f}" + ("" if b.beats_naive else "  (naive se behtar nahi!)"))
+        print(f"  {name:11s} -> {fam:8s} skill={b.skill:.3f}" + ("" if b.beats_naive else "  (does not beat naive!)"))
     best.to_csv(out / "best_models.csv", index=False)
 
-    # ---------- 4) validation predictions (dashboard ke "actual vs predicted" ke liye)
+    # ---------- 4) validation predictions (for the dashboard "actual vs predicted" chart)
     vp = []
     for _, b in best.iterrows():
         n = b.target
@@ -245,7 +245,7 @@ def main():
             print(f"  weather_{name:11s} {action}: {why}")
         pd.DataFrame(reg_log).to_csv(out / "registry_log.csv", index=False)
     else:
-        print("\nModel Registry skip (--csv ya --no-registry). Models yahan save hain:", out / "models")
+        print("\nModel Registry skipped (--csv or --no-registry). Models are saved here:", out / "models")
 
     # ---------- 6) SHAP
     if not a.no_shap:
@@ -253,13 +253,13 @@ def main():
             print("\nSHAP ...")
             shap_step({n: fitted[(n, "rf")] for n in M.TARGETS}, df, val, out)
         except Exception as e:
-            print(f"  SHAP fail hua: {e}")
+            print(f"  SHAP failed: {e}")
 
     # ---------- summary
     piv = res.pivot(index="target", columns="family", values="rmse")[[f for f in FAMILIES if f in set(res.family)]]
-    print("\n=== Validation RMSE (kam = behtar) ===")
+    print("\n=== Validation RMSE (lower = better) ===")
     print(piv.round(3).to_string())
-    print("\n=== Best model per target (skill < 1 matlab naive se behtar) ===")
+    print("\n=== Best model per target (skill < 1 means better than naive) ===")
     print(best[["target", "best_family", "rmse", "naive_rmse", "skill", "beats_naive"]].round(3).to_string(index=False))
     print(f"\nTotal time: {(time.time() - t_start) / 60:.1f} min | output: {out}")
 

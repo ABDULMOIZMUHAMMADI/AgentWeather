@@ -1,7 +1,7 @@
-"""Agents ke offline tests (Hopsworks aur Groq ke bina). Chalao:  python tests/test_agents.py
+"""Offline tests for the agents (no Hopsworks, no Groq). Run:  python tests/test_agents.py
 
-Zaroori: pehle training chal chuki ho (training_output/models/ mein models hon), warna tests skip ho jate hain.
-Doosra folder dene ke liye:  AW_MODELS_DIR=/path/to/models python tests/test_agents.py
+Required: training must have run first (models in training_output/models/), otherwise the model-based tests are skipped.
+To use another folder:  AW_MODELS_DIR=/path/to/models python tests/test_agents.py
 """
 import json
 import os
@@ -37,7 +37,7 @@ def fake_client(responder):
 
 
 def good_responder(user):
-    if "FORECAST SUMMARY:" not in user:      # alert prompt (report prompt mein FORECAST SUMMARY hota hai)
+    if "FORECAST SUMMARY:" not in user:      # alert prompt (the report prompt contains FORECAST SUMMARY)
         keys = re.findall(r'"key": "([a-z_]+)"', user)
         return json.dumps({"alerts": [dict(key=k, public=f"Public message for {k}: stay careful today.",
                                            sensitive_groups=f"Sensitive groups message for {k}: take extra care.",
@@ -60,7 +60,7 @@ def new_store(tmp, snapshot=SNAPSHOT):
 
 
 def force_alerts(curve_fn):
-    """Asli forecast mein alerts nahi banenge, is liye rules ko crafted curve do."""
+    """The real forecast produces no alerts, so give the rules a crafted curve."""
     orig = alert_rules.evaluate_rules
     agents.evaluate_rules = lambda curve: orig(curve_fn(curve.copy()))
     return orig
@@ -71,7 +71,7 @@ def test_rules():
     idx = pd.date_range("2026-12-12", periods=24, freq="h", tz="UTC")
     c = pd.DataFrame(dict(aqi=80.0, temp=25.0, precip=0.0, rain=0.1, humidity=50.0, uv=1.0, wind_speed=3.0,
                           wind_deg=180.0), index=idx)
-    assert alert_rules.evaluate_rules(c) == [], "normal mausam mein koi alert nahi"
+    assert alert_rules.evaluate_rules(c) == [], "no alert expected in normal weather"
     c.loc[idx[5], "aqi"], c.loc[idx[6], "temp"], c.loc[idx[7], "uv"] = 230, 41, 9
     al = {a["key"]: a["severity"] for a in alert_rules.evaluate_rules(c)}
     assert al == {"aqi": "severe", "heat": "warning", "uv": "warning"}, al
@@ -92,9 +92,9 @@ def run_graph(store, llm, now, trigger=None):
 
 def test_pipeline_llm_ok_then_fallback_then_state():
     now = pd.Timestamp("2026-12-11T17:00:00Z")
-    orig = force_alerts(lambda c: c.assign(aqi=c["aqi"] + 150))          # AQI bahut upar
+    orig = force_alerts(lambda c: c.assign(aqi=c["aqi"] + 150))          # AQI way too high
     try:
-        # 1) LLM theek
+        # 1) LLM works
         tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
         out = run_graph(s, LLM(client=fake_client(good_responder), retries=0), now)
         assert out["curve"].shape == (24, 8), out["curve"].shape
@@ -108,11 +108,11 @@ def test_pipeline_llm_ok_then_fallback_then_state():
         assert len(led) == 24 * 8, len(led)
         print(f"OK  graph + LLM success | ledger={len(led)} rows | alerts={[a['key'] for a in out['new_alerts']]}")
 
-        # 2) dusri run (same state): koi naya alert nahi, report dobara nahi, ledger mein duplicates nahi
+        # 2) second run (same state): no new alert, no new report, no duplicate rows in the ledger
         out2 = run_graph(s, LLM(client=fake_client(good_responder), retries=0), now + pd.Timedelta(hours=1))
-        assert out2["new_alerts"] == [], "pehle bheje alerts dobara nahi aane chahiye"
-        assert out2.get("report") is None, "24 ghante se pehle report dobara nahi"
-        assert len(s.read_log("forecast_ledger")) == 24 * 8, "ledger mein duplicate rows nahi aani chahiye"
+        assert out2["new_alerts"] == [], "alerts that were already sent must not be sent again"
+        assert out2.get("report") is None, "no new report within 24 hours"
+        assert len(s.read_log("forecast_ledger")) == 24 * 8, "the ledger must not contain duplicate rows"
         print("OK  shared state between runs (no duplicate alerts/report)")
 
         # 3) LLM timeout -> fallback + failure_log
@@ -126,14 +126,14 @@ def test_pipeline_llm_ok_then_fallback_then_state():
         assert s.read_log("agent_call_log")["fallback_used"].all()
         print("OK  LLM timeout -> fallback alerts/report, failure_log filled")
 
-        # 4) LLM galat JSON -> invalid_output -> fallback
+        # 4) LLM returns invalid JSON -> invalid_output -> fallback
         tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
         out = run_graph(s, LLM(client=fake_client(bad_json), retries=0), now)
         assert set(s.read_log("failure_log")["status"]) == {"invalid_output"}
         assert out["report"]["source"] == "fallback"
         print("OK  invalid LLM output -> fallback")
 
-        # 5) key nahi (client None)
+        # 5) no key (client None)
         tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
         out = run_graph(s, LLM(enabled=False), now)
         assert out["report"]["source"] == "fallback" and set(s.read_log("failure_log")["status"]) == {"skipped"}
@@ -143,7 +143,7 @@ def test_pipeline_llm_ok_then_fallback_then_state():
 
 
 def make_ledger(store, now, last_ts, offset_by_metric):
-    """Purani (poori ho chuki) forecasts jinka actual maujood hai: error = offset."""
+    """Old (completed) forecasts whose actual value exists: error = offset."""
     df = M.prepare(store.features())
     by = df.set_index("timestamp")
     rows = []
@@ -167,7 +167,7 @@ def test_drift():
     calls = []
     trig_ok = lambda reason: (calls.append(reason) or True, "ok")
 
-    # --- model drift: AQI forecasts 200 point ghalat
+    # --- model drift: AQI forecasts 200 points wrong
     tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
     make_ledger(s, now, last_ts, {"aqi": 200.0, "temp": 0.0})
     out = run_graph(s, LLM(enabled=False), now, trigger=trig_ok)
@@ -177,13 +177,13 @@ def test_drift():
     assert (md["action_taken"] == "triggered_training").all() and len(calls) == 1
     print(f"OK  model drift detected on aqi (ratio {md['score'].iloc[0]:.1f}) -> triggered_training")
 
-    # --- cooldown: 1 ghante baad dobara drift, to dobara trigger nahi
+    # --- cooldown: drift again 1 hour later, so no new trigger
     out = run_graph(s, LLM(enabled=False), now + pd.Timedelta(hours=1), trigger=trig_ok)
     d = s.read_log("drift_log")
     assert "alert_only_cooldown" in set(d["action_taken"]) and len(calls) == 1
-    print("OK  drift cooldown (24h mein sirf ek training trigger)")
+    print("OK  drift cooldown (only one training trigger within 24h)")
 
-    # --- token nahi: logged_only
+    # --- no token: logged_only
     tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
     make_ledger(s, now, last_ts, {"aqi": 200.0})
     os.environ.pop("GITHUB_TOKEN", None)
@@ -191,7 +191,7 @@ def test_drift():
     assert "logged_only (no github token)" in set(s.read_log("drift_log")["action_taken"])
     print("OK  no GitHub token -> logged_only")
 
-    # --- data drift: live 48 ghante mein temperature +15 C
+    # --- data drift: temperature +15 C in the live 48 hours
     df = pd.read_csv(SNAPSHOT); df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
     df.loc[df.index[-48:], "temp_c"] += 15
     tmpcsv = Path(tempfile.mkdtemp()) / "shifted.csv"; df.to_csv(tmpcsv, index=False)
@@ -201,17 +201,17 @@ def test_drift():
     assert "temp" in set(dd["metric"]), d[d.drift_type == "data"][["metric", "score"]]
     print(f"OK  data drift detected on temp (KS {dd[dd.metric == 'temp']['score'].iloc[0]:.2f})")
 
-    # --- normal data: koi data drift nahi
+    # --- normal data: no data drift
     tmp = Path(tempfile.mkdtemp()); s = new_store(tmp)
     run_graph(s, LLM(enabled=False), now, trigger=trig_ok)
     d = s.read_log("drift_log")
     print("    normal data KS scores:", {r.metric: round(r.score, 2) for r in d[d.drift_type == "data"].itertuples()})
-    assert not d[(d.drift_type == "data")]["drifted"].any(), "normal data par jhoota data-drift alarm"
+    assert not d[(d.drift_type == "data")]["drifted"].any(), "false data-drift alarm on normal data"
     print("OK  no false data-drift alarm on normal data")
 
 
 def test_agent_failure_isolation():
-    """Models na milein to naive fallback se phir bhi forecast + baqi agents chalen."""
+    """If no models are found the naive fallback still gives a forecast and the other agents still run."""
     now = pd.Timestamp("2026-12-11T17:00:00Z")
     tmp = Path(tempfile.mkdtemp())
     s = LocalStore(root=tmp, features_csv=SNAPSHOT, models_dir=tmp / "no_models")
@@ -224,11 +224,11 @@ def test_agent_failure_isolation():
 
 if __name__ == "__main__":
     if not SNAPSHOT.exists():
-        sys.exit(f"{SNAPSHOT} nahi mili. Pehle: python src/eda.py")
+        sys.exit(f"{SNAPSHOT} not found. Run first: python src/eda.py")
     test_rules()
     test_agent_failure_isolation()
     if not (MODELS / "aqi" / "meta.json").exists():
-        print(f"SKIP model-based tests: {MODELS} mein trained models nahi hain (pehle python src/training.py)")
+        print(f"SKIP model-based tests: no trained models in {MODELS} (run python src/training.py first)")
     else:
         test_pipeline_llm_ok_then_fallback_then_state()
         test_drift()

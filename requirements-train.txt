@@ -1,5 +1,5 @@
-# Training / EDA ke liye (laptop par):  pip install -r requirements-train.txt
-# Hourly GitHub Action requirements.txt use karta hai (halka rehta hai).
+# For training / EDA (on your laptop):  pip install -r requirements-train.txt
+# The hourly GitHub Action uses requirements.txt (kept light).
 -r requirements.txt
 matplotlib
 shap

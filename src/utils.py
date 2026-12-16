@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 FG_NAME = "weather_features"
-FG_VERSION = 3  # v2 mein humidity/wind_deg/aqi galti se bigint ban gaye the; v3 mein sab float
+FG_VERSION = 3  # in v2 humidity/wind_deg/aqi became bigint by mistake; in v3 everything is float
 
 
 def get_fs():
@@ -21,6 +21,6 @@ def get_fg(fs):
         version=FG_VERSION,
         primary_key=["timestamp"],
         event_time="timestamp",
-        stream=True,  # data Kafka ke raste jata hai (laptop/GitHub se seedha HDFS write nahi hota)
+        stream=True,  # data goes through Kafka (a direct HDFS write from a laptop/GitHub does not work)
         description="Hourly Karachi weather + AQI: observations, features and 24h-ahead targets",
     )

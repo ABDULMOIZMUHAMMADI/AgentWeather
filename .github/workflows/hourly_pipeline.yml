@@ -2,17 +2,17 @@ name: Hourly pipeline (ingestion + agents)
 
 on:
   schedule:
-    # Hour ke shuru (:00) par GitHub par sab se zyada load hota hai, is liye off-peak minutes
+    # The start of the hour (:00) has the highest load on GitHub, so use off-peak minutes
     - cron: "17 * * * *"
     - cron: "47 * * * *"
-  workflow_dispatch:        # manual run ke liye
+  workflow_dispatch:        # for manual runs
 
-# Do runs ek saath na chalein (dono Hopsworks mein likhte hain)
+# Do not let two runs overlap (both write to Hopsworks)
 concurrency:
   group: hourly-pipeline
   cancel-in-progress: false
 
-# Drift Agent ko extra training trigger karne (repository_dispatch) aur team ko issue banane ke liye
+# So the Drift Agent can trigger an extra training run (repository_dispatch) and open an issue for the team
 permissions:
   contents: write
   issues: write
@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
-          pip install tensorflow-cpu    # sirf tab zaroori jab best model LSTM ho (load karne ke liye)
+          pip install tensorflow-cpu    # only needed when the best model is an LSTM (to load it)
 
       - name: 1) Ingestion (features -> Hopsworks Feature Store)
         run: python src/feature_pipeline.py
@@ -41,7 +41,7 @@ jobs:
           AQICN_TOKEN: ${{ secrets.AQICN_TOKEN }}
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
 
-      # Ingestion fail bhi ho to agents chalein (purane data par, 'STALE DATA' note ke saath)
+      # Run the agents even if the ingestion failed (on old data, with a 'STALE DATA' note)
       - name: 2) Agents (Forecast -> Alert -> Report -> Drift)
         if: ${{ !cancelled() }}
         run: python src/run_agents.py

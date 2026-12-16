@@ -2,9 +2,9 @@ name: Model training (daily + on drift)
 
 on:
   schedule:
-    - cron: "40 21 * * *"     # roz 21:40 UTC = raat 02:40 Karachi
+    - cron: "40 21 * * *"     # every day 21:40 UTC = 02:40 Karachi
   workflow_dispatch:           # manual run
-  repository_dispatch:         # Drift Agent yahan se extra training trigger karta hai
+  repository_dispatch:         # the Drift Agent triggers an extra training run from here
     types: [drift-detected]
 
 concurrency:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write              # training reports wapas repo mein commit karne ke liye
+  contents: write              # to commit the training reports back to the repo
 
 jobs:
   train:
@@ -34,7 +34,7 @@ jobs:
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
 
-      # Dashboard (Streamlit) repo se results aur SHAP plots parhta hai
+      # The dashboard (Streamlit) reads results and SHAP plots from the repo
       - name: Commit training reports
         run: |
           git config user.name "agentweather-bot"

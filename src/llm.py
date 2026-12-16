@@ -1,8 +1,8 @@
-"""LLM wrapper (Groq, free API). Har call log hoti hai: prompt, response, latency, status.
+"""LLM wrapper (Groq, free API). Every call is logged: prompt, response, latency, status.
 
-Alert aur Weather Report agents isi se baat karte hain. LLM fail ho (key nahi, timeout, rate limit,
-galat JSON) to `call()` None deta hai aur agent apna FALLBACK (template text) use karta hai.
-Fail hui calls failure_log mein bhi jati hain (run_agents.py is ka kaam karta hai).
+The Alert and Weather Report agents talk to the LLM through this class. If the LLM fails (no key, timeout,
+rate limit, invalid JSON) `call()` returns None and the agent uses its FALLBACK (template text).
+Failed calls also go to failure_log (run_agents.py takes care of that).
 """
 import json
 import os
@@ -11,7 +11,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-DEFAULT_MODEL = "openai/gpt-oss-120b"   # llama-3.3-70b Groq ne 16 Aug 2026 ko band kar diya. GROQ_MODEL env se badal sakte ho
+DEFAULT_MODEL = "openai/gpt-oss-120b"   # Groq retired llama-3.3-70b on 16 Aug 2026. Can be changed with the GROQ_MODEL env variable
 MAX_LOG_CHARS = 8000
 
 
@@ -20,7 +20,7 @@ def _now():
 
 
 def extract_json(text: str):
-    """LLM kabhi ```json ... ``` ke andar bhejta hai; pehla JSON object nikalo."""
+    """The LLM sometimes wraps its answer in ```json ... ```; extract the first JSON object."""
     text = text.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S)
     try:
@@ -36,18 +36,18 @@ class LLM:
     def __init__(self, client=None, model=None, enabled=True, retries=2, timeout=30):
         self.model = model or os.getenv("GROQ_MODEL", DEFAULT_MODEL)
         self.retries, self.timeout = retries, timeout
-        self.records = []           # is run ki saari calls (run_agents.py inhein store mein likhta hai)
+        self.records = []           # all calls of this run (run_agents.py writes them to the store)
         self.client, self.init_error = client, None
         if client is None and enabled:
             key = os.getenv("GROQ_API_KEY")
             if not key:
-                self.init_error = "GROQ_API_KEY set nahi hai"
+                self.init_error = "GROQ_API_KEY is not set"
             else:
                 try:
                     from groq import Groq
                     self.client = Groq(api_key=key, timeout=timeout)
                 except Exception as e:
-                    self.init_error = f"groq client nahi bana: {e}"
+                    self.init_error = f"could not create the Groq client: {e}"
         elif not enabled:
             self.init_error = "LLM disabled (--no-llm)"
 
@@ -60,8 +60,8 @@ class LLM:
         return rec
 
     def call_json(self, agent, system, user, validate=None):
-        """JSON jawab maangta hai. Kamyab ho to dict deta hai, warna None (aur call failed log hoti hai).
-        validate(obj) False ya exception de to jawab 'invalid_output' maana jata hai."""
+        """Asks for a JSON answer. Returns a dict on success, otherwise None (and the call is logged as failed).
+        If validate(obj) returns False or raises, the answer counts as 'invalid_output'."""
         prompt = f"[SYSTEM]\n{system}\n\n[USER]\n{user}"
         if self.client is None:
             self._record(agent, prompt, "", 0.0, "skipped", self.init_error or "no client", True)
@@ -72,7 +72,7 @@ class LLM:
             try:
                 extra = {}
                 if "gpt-oss" in self.model:
-                    # reasoning model: sochne ke tokens bhi max_tokens mein ginay jate hain
+                    # reasoning model: thinking tokens also count towards max_tokens
                     extra["extra_body"] = {"reasoning_effort": "low"}
                 r = self.client.chat.completions.create(
                     model=self.model, temperature=0.3, max_tokens=4000,
@@ -82,7 +82,7 @@ class LLM:
                 text = r.choices[0].message.content or ""
                 obj = extract_json(text)
                 if validate is not None and not validate(obj):
-                    raise ValueError("jawab validation mein fail (zaroori fields nahi)")
+                    raise ValueError("answer failed validation (required fields missing)")
                 self._record(agent, prompt, text, time.time() - t0, "success", "", False)
                 return obj
             except Exception as e:

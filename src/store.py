@@ -1,15 +1,15 @@
-"""Data access layer: agents aur dashboard dono isi se data parhte/likhte hain.
+"""Data access layer: the agents and the dashboard both read and write data through this file.
 
-HopsStore  : asli system (Hopsworks Feature Store + Model Registry). Saare logs Feature Store mein.
-LocalStore : bina Hopsworks ke chalne ke liye (testing / demo). CSV files `local_store/` mein.
+HopsStore  : the real system (Hopsworks Feature Store + Model Registry). All logs live in the Feature Store.
+LocalStore : to run without Hopsworks (testing / demo). CSV files in `local_store/`.
 
-Logs (sab Feature Store mein, version 1):
-  forecast_ledger : har model forecast (time, metric, forecast)
-  agent_call_log  : har LLM call (prompt, response, latency, status)
-  failure_log     : sirf failed LLM calls
-  drift_log       : har drift check / event (time, metric, type, score, threshold, action)
-  alerts          : Alert Agent ke alerts
-  weather_reports : Weather Report Agent ki news-style reports
+Logs (all in the Feature Store, version 1):
+  forecast_ledger : every model forecast (time, metric, forecast)
+  agent_call_log  : every LLM call (prompt, response, latency, status)
+  failure_log     : failed LLM calls only
+  drift_log       : every drift check / event (time, metric, type, score, threshold, action)
+  alerts          : alerts from the Alert Agent
+  weather_reports : news-style reports from the Weather Report Agent
 """
 import os
 import sys
@@ -44,7 +44,7 @@ LOGS = {
 
 
 def coerce(name: str, df: pd.DataFrame) -> pd.DataFrame:
-    """Har column ka type fix (warna Hopsworks 'wrong type' error deta hai, jaise pehle bigint/double ka masla)."""
+    """Fix the type of every column (otherwise Hopsworks raises a 'wrong type' error, like the earlier bigint/double problem)."""
     cols, out = LOGS[name]["cols"], pd.DataFrame()
     for c, t in cols.items():
         s = df[c] if c in df.columns else pd.Series([None] * len(df), index=df.index)
@@ -65,7 +65,7 @@ def empty_log(name: str) -> pd.DataFrame:
     return coerce(name, pd.DataFrame({c: [] for c in LOGS[name]["cols"]}))
 
 
-WRITE_FAILURES = []   # is run mein jo log-writes fail hui
+WRITE_FAILURES = []   # log writes that failed in this run
 
 
 class Store:
@@ -84,7 +84,7 @@ class Store:
 
 
 class LocalStore(Store):
-    """Test/demo mode: sab kuch local folder mein."""
+    """Test/demo mode: everything in a local folder."""
 
     def __init__(self, root=None, features_csv=None, models_dir=None):
         self.root = Path(root or ROOT / "local_store")
@@ -143,8 +143,8 @@ class HopsStore(Store):
         return df.sort_values("timestamp").reset_index(drop=True)
 
     def read_log(self, name, since=None, strict=False):
-        """strict=True (dashboard): network/timeout error par 3 koshish, phir exception (khali result samajh kar cache na ho).
-        'Table nahi bana / abhi data nahi' (normal) khali frame deta hai."""
+        """strict=True (dashboard): on a network/timeout error try 3 times, then raise (so an empty result is not cached).
+        'Table not created yet / no data yet' (normal) returns an empty frame."""
         df, last = None, None
         for attempt in range(3 if strict else 1):
             try:
@@ -166,8 +166,8 @@ class HopsStore(Store):
         return self._since(coerce(name, df), name, since) if len(df) else empty_log(name)
 
     def write_log(self, name, df):
-        """Kafka/Hopsworks kabhi time-out karta hai. 3 koshish; phir bhi fail ho to agent na gire:
-        failure WRITE_FAILURES mein jama hoti hai aur run_agents.py aakhir mein saaf likhta hai."""
+        """Kafka/Hopsworks sometimes times out. 3 attempts; if it still fails the agent does not crash:
+        the failure goes into WRITE_FAILURES and run_agents.py reports it clearly at the end."""
         if df is None or len(df) == 0:
             return
         data = coerce(name, df)
@@ -181,7 +181,7 @@ class HopsStore(Store):
                 return
             except Exception as e:
                 last = e
-                print(f"[WARN] write_log({name}) koshish {attempt + 1}/3 fail: {type(e).__name__}: {str(e)[:150]}",
+                print(f"[WARN] write_log({name}) attempt {attempt + 1}/3 failed: {type(e).__name__}: {str(e)[:150]}",
                       file=sys.stderr)
                 time.sleep(5 * (attempt + 1))
         WRITE_FAILURES.append(f"{name}: {type(last).__name__}: {str(last)[:150]}")

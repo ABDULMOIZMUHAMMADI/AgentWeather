@@ -1,10 +1,10 @@
 """Model building blocks for AgentWeather.
 
-Is file mein: targets ki list, metrics, 5 qisam ke predictors
-(naive, Ridge, Random Forest, SARIMAX, LSTM) aur unhein save/load karne ka code.
-Training script (training.py) aur baad mein Forecast Agent dono isi ko use karte hain.
+This file contains: the list of targets, the metrics, 5 kinds of predictors
+(naive, Ridge, Random Forest, SARIMAX, LSTM) and the code to save/load them.
+The training script (training.py) and later the Forecast Agent both use it.
 
-Har metric ka target 24 ghante aage ki value hai (features.py mein shift(-24) se bana).
+Every metric's target is the value 24 hours ahead (built with shift(-24) in features.py).
 """
 import json
 from pathlib import Path
@@ -15,8 +15,8 @@ import pandas as pd
 
 from features import RAW_COLS
 
-HORIZON = 24   # 24 ghante aage
-SEQ_LEN = 24   # LSTM pichle 24 ghante dekhta hai
+HORIZON = 24   # 24 hours ahead
+SEQ_LEN = 24   # the LSTM looks at the previous 24 hours
 RAIN_THRESHOLD_MM = 0.1
 
 ENGINEERED = [
@@ -25,7 +25,7 @@ ENGINEERED = [
     "wind_roll_6h", "rain_sum_24h", "aqi_diff_1h", "aqi_diff_3h", "temp_diff_1h",
     "temp_diff_3h", "pressure_diff_3h", "aqi_lag_24h", "temp_lag_24h",
 ]
-# wind_deg circular hai (359 aur 1 degree paas paas hain), is liye sin/cos bhi features hain
+# wind_deg is circular (359 and 1 degree are close), so sin/cos are features too
 FEATURES = RAW_COLS + ["wind_sin", "wind_cos"] + ENGINEERED
 
 # kind: reg = number, prob = rain probability (0-1), circ = wind direction (degrees)
@@ -44,7 +44,7 @@ LSTM_OUTPUTS = ["aqi", "temp", "precip", "rain", "humidity", "uv", "wind_speed",
 
 # ------------------------------------------------------------------ data helpers
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
-    """Sort karo, wind sin/cos features banao."""
+    """Sort, and build the wind sin/cos features."""
     df = df.sort_values("timestamp").reset_index(drop=True).copy()
     rad = np.deg2rad(df["wind_deg"].astype(float))
     df["wind_sin"], df["wind_cos"] = np.sin(rad), np.cos(rad)
@@ -54,7 +54,7 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def angdiff(a, b):
-    """Do angles ka farq (359 aur 1 ka farq 2 hai)."""
+    """Difference between two angles (the difference between 359 and 1 is 2)."""
     return (np.asarray(a) - np.asarray(b) + 180.0) % 360.0 - 180.0
 
 
@@ -66,7 +66,7 @@ def clip(name, p):
 
 
 def evaluate(name, y_true, y_pred) -> dict:
-    """RMSE, MAE, R2 (wind direction ke liye circular error; R2 nahi)."""
+    """RMSE, MAE, R2 (circular error for wind direction; no R2)."""
     y_true, y_pred = np.asarray(y_true, float), np.asarray(y_pred, float)
     if TARGETS[name]["kind"] == "circ":
         err = angdiff(y_pred, y_true)
@@ -85,8 +85,8 @@ def evaluate(name, y_true, y_pred) -> dict:
 
 
 def base_for(df, name):
-    """'Abhi ki value' (naive baseline). Models target - base (yaani CHANGE) seekhte hain, phir base wapas jodte hain.
-    Isse model naive se shuru hota hai aur trend (jaise raatein thandi hona) bhi pakad leta hai."""
+    """The current value (naive baseline). Models learn target - base (the CHANGE) and then add the base back.
+    So the model starts from naive and can also pick up the trend (e.g. nights getting cooler)."""
     cfg = TARGETS[name]
     if cfg["kind"] == "circ":
         return {"sin": df["wind_sin"].values, "cos": df["wind_cos"].values}
@@ -107,7 +107,7 @@ def lstm_base_matrix(df: pd.DataFrame) -> np.ndarray:
 
 
 def lstm_target_matrix(df: pd.DataFrame) -> np.ndarray:
-    """LSTM ka target: (24 ghante baad ki value) - (abhi ki value)."""
+    """LSTM target: (value 24 hours later) - (current value)."""
     cols = []
     for n in LSTM_OUTPUTS:
         if n == "wind_sin":
@@ -120,7 +120,7 @@ def lstm_target_matrix(df: pd.DataFrame) -> np.ndarray:
 
 
 def _sk_targets(df, name):
-    """Ridge/RF ka target: change = target - abhi ki value."""
+    """Ridge/RF target: change = target - current value."""
     cfg, base = TARGETS[name], base_for(df, name)
     if cfg["kind"] == "circ":
         rad = np.deg2rad(df[cfg["target"]].values)
@@ -130,7 +130,7 @@ def _sk_targets(df, name):
 
 # ------------------------------------------------------------------ predictors
 class Predictor:
-    """predict(df, idx): df ki rows idx par 24 ghante aage ki prediction."""
+    """predict(df, idx): prediction 24 hours ahead for the rows of df at idx."""
     family = "base"
 
     def predict(self, df, idx):
@@ -141,7 +141,7 @@ class Predictor:
 
 
 class NaivePredictor(Predictor):
-    """Baseline: 24 ghante pehle wali value (target(t+24) ka andaza = value(t))."""
+    """Baseline: the value from 24 hours ago (estimate of target(t+24) = value(t))."""
     family = "naive"
 
     def __init__(self, name):
@@ -175,8 +175,8 @@ class SkPredictor(Predictor):
 
 
 class SarimaxPredictor(Predictor):
-    """SARIMAX sirf us metric ki apni history dekhta hai. Rolling forecast: har origin par
-    results.extend() se naya ghanta jodte hain (refit nahi), phir 24 steps forecast."""
+    """SARIMAX only looks at the history of its own metric. Rolling forecast: at every origin
+    results.extend() adds the new hour (no refit), then it forecasts 24 steps."""
     family = "sarimax"
 
     def __init__(self, name, order, seasonal_order, params):
@@ -206,7 +206,7 @@ class SarimaxPredictor(Predictor):
 
 
 class LstmShared:
-    """Ek hi LSTM sab targets ke liye (multi-output)."""
+    """One LSTM for all targets (multi-output)."""
 
     def __init__(self, model, mu, sd, ymu, ysd, best_epochs):
         self.model, self.mu, self.sd, self.ymu, self.ysd, self.best_epochs = model, mu, sd, ymu, ysd, best_epochs
@@ -274,11 +274,11 @@ def fit_rf(df, tr, name):
     return SkPredictor(name, "rf", models)
 
 
-SARIMAX_ORDER, SARIMAX_SEASONAL = (2, 0, 0), (1, 1, 0, 24)   # daily seasonality (24 ghante)
+SARIMAX_ORDER, SARIMAX_SEASONAL = (2, 0, 0), (1, 1, 0, 24)   # daily seasonality (24 hours)
 
 
 def fit_sarimax(df, name, end_pos):
-    """end_pos: us row tak ki history par fit karo (inclusive)."""
+    """end_pos: fit on the history up to that row (inclusive)."""
     from statsmodels.tsa.statespace.sarimax import SARIMAX
     series = df[TARGETS[name]["raw"]].values.astype(float)[: end_pos + 1]
     res = SARIMAX(series, order=SARIMAX_ORDER, seasonal_order=SARIMAX_SEASONAL,
@@ -287,7 +287,7 @@ def fit_sarimax(df, name, end_pos):
 
 
 def fit_lstm(df, tr, epochs=None):
-    """epochs=None: early stopping se best epoch dhoondo. epochs=N: wahi N epochs, bina validation (refit ke liye)."""
+    """epochs=None: find the best epoch with early stopping. epochs=N: exactly N epochs, no validation (for the refit)."""
     import os
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     import tensorflow as tf
@@ -301,7 +301,7 @@ def fit_lstm(df, tr, epochs=None):
     ysd[ysd < 1e-6] = 1.0
     shared = LstmShared(None, mu, sd, ymu, ysd, epochs or 0)
 
-    rows = tr[tr >= SEQ_LEN - 1]                      # sirf poori 24-ghante ki window wali rows
+    rows = tr[tr >= SEQ_LEN - 1]                      # only rows that have a full 24-hour window
     Xw, Yw = shared.windows(df, rows), ((Y - ymu) / ysd)[rows].astype("float32")
 
     model = tf.keras.Sequential([
@@ -335,7 +335,7 @@ def save_artifact(pred: Predictor, folder, meta: dict):
 
 
 def load_artifact(folder) -> Predictor:
-    """Forecast Agent isi se best model uthayega."""
+    """The Forecast Agent picks the best model from here."""
     folder = Path(folder)
     meta = json.loads((folder / "meta.json").read_text())
     name, fam = meta["target_name"], meta["family"]

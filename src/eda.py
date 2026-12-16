@@ -1,14 +1,14 @@
-"""Din 3: EDA - har metric ka alag analysis.
+"""Day 3: EDA - a separate analysis for every metric.
 
-Chalane ka tareeqa:  python src/eda.py
+How to run:  python src/eda.py
 
-Output (repo ke root mein `eda_output/` folder):
-  - <metric>.png          : har metric ke 4 plots (trend, distribution, daily pattern, autocorrelation)
-  - correlation.png       : sab raw features ki correlation
-  - summary.csv           : har metric ke stats, stationarity (ADF) aur naive-baseline scores
-  - data_snapshot.csv     : Hopsworks se parha hua data ki copy
+Output (in the `eda_output/` folder at the repo root):
+  - <metric>.png          : 4 plots per metric (trend, distribution, daily pattern, autocorrelation)
+  - correlation.png       : correlation of all raw features
+  - summary.csv           : stats per metric, stationarity (ADF) and naive-baseline scores
+  - data_snapshot.csv     : a copy of the data read from Hopsworks
 
-Ye plots dashboard (EDA tab) aur report dono mein use honge.
+These plots are used in the dashboard (EDA tab) and in the report.
 """
 from pathlib import Path
 
@@ -17,7 +17,7 @@ import warnings
 import matplotlib
 
 warnings.filterwarnings("ignore", category=FutureWarning)
-matplotlib.use("Agg")  # sirf files save karo, window na khole
+matplotlib.use("Agg")  # only save files, do not open a window
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -29,7 +29,7 @@ OUT = Path(__file__).resolve().parent.parent / "eda_output"
 OUT.mkdir(exist_ok=True)
 LOCAL_UTC_OFFSET = 5  # Karachi = UTC+5
 
-# naam -> (raw column, target column, unit)
+# name -> (raw column, target column, unit)
 METRICS = {
     "AQI": ("aqi", "target_aqi", "US AQI"),
     "Temperature": ("temp_c", "target_temp", "°C"),
@@ -52,13 +52,13 @@ def load() -> pd.DataFrame:
 
 
 def angular_diff(a, b):
-    """Wind direction ke liye: 359 aur 1 degree ke beech farq 2 hai, 358 nahi."""
+    """For wind direction: the difference between 359 and 1 degrees is 2, not 358."""
     return (a - b + 180) % 360 - 180
 
 
 def naive_baseline(df, col, tgt):
-    """Naive baseline: kal ki same-time value = aaj ka forecast.
-    Row t ka target = value at t+24h, aur naive prediction = value at t."""
+    """Naive baseline: the value at the same time yesterday = today's forecast.
+    The target of row t = value at t+24h, and the naive prediction = value at t."""
     m = df[tgt].notna() & df[col].notna()
     y_true, y_pred = df.loc[m, tgt].values, df.loc[m, col].values
     if col == "wind_deg":
@@ -106,7 +106,7 @@ def eda_metric(df, name, col, tgt, unit):
     ax[1, 0].set_xlabel("hour")
     ax[1, 0].set_xticks(range(0, 24, 3))
 
-    # 4) autocorrelation (72 ghante) - 24h par peak = daily seasonality
+    # 4) autocorrelation (72 hours) - a peak at 24h = daily seasonality
     x = np.sin(np.deg2rad(s)) if col == "wind_deg" else s
     x = x.dropna()
     vals = acf(x, nlags=72, fft=True)
@@ -166,8 +166,8 @@ def main():
     rain = df["target_rain"].dropna()
     print(f"\nRaining hours (>0.1 mm): {rain.mean():.1%} of all hours  -> rain probability class imbalance")
 
-    # alert rules banane ke liye hazard-level kitni baar aate hain
-    print("\n=== Hazard frequency (Alert Agent ke thresholds ke liye) ===")
+    # how often each hazard level occurs, to design the alert rules
+    print("\n=== Hazard frequency (for the Alert Agent thresholds) ===")
     checks = {
         "AQI > 100 (unhealthy for sensitive)": df["aqi"] > 100,
         "AQI > 150 (unhealthy)": df["aqi"] > 150,
@@ -181,7 +181,7 @@ def main():
     for label, mask in checks.items():
         print(f"{label:40s} {mask.mean():6.1%}")
 
-    print(f"\nDone. Plots aur summary.csv ye folder mein hain: {OUT}")
+    print(f"\nDone. Plots and summary.csv are in this folder: {OUT}")
 
 
 if __name__ == "__main__":

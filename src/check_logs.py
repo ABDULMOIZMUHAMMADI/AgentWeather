@@ -1,4 +1,4 @@
-"""Hopsworks ke log tables seedha parho aur dikhao (dashboard mein kuch khali ho to ye chalao)."""
+"""Read the Hopsworks log tables directly and print them (run this if something on the dashboard is empty)."""
 import os
 import sys
 

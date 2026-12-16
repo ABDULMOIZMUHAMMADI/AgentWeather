@@ -1,4 +1,4 @@
-"""Groq ka chhota test: kya naya model chal raha hai? Chalao: python src/test_groq.py"""
+"""Small Groq test: is the new model working? Run: python src/test_groq.py"""
 import os
 import sys
 
@@ -12,11 +12,11 @@ llm = LLM()
 print("Model:", llm.model, "| init_error:", llm.init_error)
 out = llm.call_json(
     "test",
-    "Tum ek weather assistant ho. Sirf JSON do.",
-    'Karachi mein AQI 130 hai. JSON do: {"message": "<ek chhota jumla>", "severity": "advisory"}',
+    "You are a weather assistant. Reply with JSON only.",
+    'AQI in Karachi is 130. Reply with JSON: {"message": "<one short sentence>", "severity": "advisory"}',
     validate=lambda o: isinstance(o, dict) and "message" in o,
 )
 r = llm.records[-1] if llm.records else {}
 print("status:", r.get("status"), "| latency:", r.get("latency_s"), "s")
 print("error :", r.get("error") or "-")
-print("jawab :", out)
+print("answer:", out)

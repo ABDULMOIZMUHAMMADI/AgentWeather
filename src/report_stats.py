@@ -1,10 +1,10 @@
-"""Report ke liye agent performance ke numbers (logs se). Chalao:
+"""Agent performance numbers for the report (from the logs). Run:
 
-    python src/report_stats.py            # Hopsworks se
-    python src/report_stats.py --local    # local_store/ se (demo)
+    python src/report_stats.py            # from Hopsworks
+    python src/report_stats.py --local    # from local_store/ (demo)
 
-Output: terminal par + report/agent_performance.md (isay report.md mein paste/link karo).
-Covers: LLM call failures, alert quality (kya alert sach nikla?), drift detection, forecast accuracy.
+Output: terminal + report/agent_performance.md (paste or link it in report.md).
+Covers: LLM call failures, alert quality (was the alert correct?), drift detection, forecast accuracy.
 """
 import argparse
 from pathlib import Path
@@ -33,7 +33,7 @@ def md(df, floatfmt=3):
 
 
 def alert_quality(alerts, feats):
-    """Alert 'sahi' tab hai jab peak_time ke +-3 ghante mein observed value ne rule ka threshold sach mein cross kiya."""
+    """An alert is 'correct' if the observed value really crossed the rule threshold within +-3 hours of the peak_time."""
     rules = {(r["key"], sev): (thr, r["dir"]) for r in RULES for thr, sev, _ in r["levels"]}
     rows = []
     obs = feats.set_index("timestamp")
@@ -87,7 +87,7 @@ def main():
                        f"(precision).\n")
             out.append(md(q.groupby("key")["hit"].agg(["count", "mean"]).reset_index().rename(columns={"mean": "precision"})))
         else:
-            out.append("_(alerts abhi tak verify nahi ho sakte: unka peak time abhi aaya nahi)_\n")
+            out.append("_(alerts cannot be verified yet: their peak time has not arrived)_\n")
     else:
         out.append("_(no alerts raised yet)_\n")
 

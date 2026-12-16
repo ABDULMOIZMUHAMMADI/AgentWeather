@@ -1,7 +1,7 @@
-"""Alert Agent ke FIXED rules (LLM nahi, seedhe thresholds) + LLM fail hone par fallback text.
+"""FIXED rules of the Alert Agent (no LLM, plain thresholds) + fallback text for when the LLM fails.
 
-Har rule agle 24 ghante ki forecast curve par lagta hai (max ya min). Har rule ki 3 levels:
-advisory < warning < severe. Thresholds AQI (US EPA), UV (WHO), hawa (Beaufort), garmi/sardi (Karachi ke hisaab se).
+Every rule is applied to the next-24-hours forecast curve (max or min). Every rule has 3 levels:
+advisory < warning < severe. Thresholds: AQI (US EPA), UV (WHO), wind (Beaufort), heat/cold (suited to Karachi).
 """
 from datetime import timedelta, timezone
 
@@ -11,7 +11,7 @@ import pandas as pd
 PKT = timezone(timedelta(hours=5))
 SEV_ORDER = {"advisory": 1, "warning": 2, "severe": 3}
 
-# key, metric, dir, [(threshold, severity, text)] (bari severity pehle), unit
+# key, metric, dir, [(threshold, severity, text)] (highest severity first), unit
 RULES = [
     dict(key="aqi", metric="aqi", dir="max", unit="AQI", levels=[
         (201, "severe", "Very unhealthy air quality (AQI >= 201)"),
@@ -74,7 +74,7 @@ def local_time(ts):
 
 
 def evaluate_rules(curve: pd.DataFrame) -> list:
-    """curve: index = target_time (UTC), columns = metrics. Har rule ka sab se bura level wala alert deta hai."""
+    """curve: index = target_time (UTC), columns = metrics. Returns the highest-severity alert of every rule."""
     alerts = []
     for r in RULES:
         if r["metric"] not in curve.columns or curve[r["metric"]].dropna().empty:
@@ -91,7 +91,7 @@ def evaluate_rules(curve: pd.DataFrame) -> list:
     return sorted(alerts, key=lambda a: -SEV_ORDER[a["severity"]])
 
 
-# ---------------------------------------------------------------- fallback text (LLM fail ho to)
+# ---------------------------------------------------------------- fallback text (if the LLM fails)
 ADVICE = {
     "aqi": dict(
         public="Limit long outdoor exercise and keep windows closed if the air looks hazy.",

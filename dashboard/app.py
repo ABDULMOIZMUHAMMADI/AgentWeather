@@ -1,11 +1,11 @@
 """AgentWeather dashboard (Streamlit): simple, modern look.
 
-Chalane ka tareeqa (laptop par):   streamlit run dashboard/app.py
-Deploy: Streamlit Community Cloud -> main file `dashboard/app.py`, Secrets mein HOPSWORKS_API_KEY daalo.
+How to run (on your laptop):   streamlit run dashboard/app.py
+Deploy: Streamlit Community Cloud -> main file `dashboard/app.py`, add HOPSWORKS_API_KEY to the Secrets.
 
-Pehla page (Today) normal user ke liye hai: ek line ka summary, 5 rangeen cards, alert, chhota report.
-Technical cheezein (agents, EDA, models, SHAP, drift) "For reviewers" tab mein hain.
-Data: Hopsworks Feature Store; HOPSWORKS_API_KEY na ho to local demo data (local_store/).
+The first page (Today) is for normal users: a one-line summary, 5 coloured cards, alerts, a short report.
+The technical parts (agents, EDA, models, SHAP, drift) are in the "For reviewers" tab.
+Data: Hopsworks Feature Store; without HOPSWORKS_API_KEY it shows local demo data (local_store/).
 """
 import html
 import os
@@ -64,7 +64,7 @@ html, body, [class*="css"] {font-family: "Inter","Segoe UI",system-ui,-apple-sys
 
 
 def safe(fn):
-    """Section mein koi bhi masla ho to user ko error nahi, halka sa message dikhao."""
+    """If anything goes wrong in a section, show a gentle message instead of an error."""
     @wraps(fn)
     def inner(*a, **k):
         try:
@@ -86,7 +86,7 @@ def store():
 @st.cache_data(ttl=300, show_spinner=False)
 def _log(name: str) -> pd.DataFrame:
     try:
-        d = store().read_log(name, strict=True)   # network error par exception: cache nahi hota
+        d = store().read_log(name, strict=True)   # raises on a network error, so the result is not cached
     except TypeError:
         d = store().read_log(name)
     return d if isinstance(d, pd.DataFrame) else pd.DataFrame()
@@ -129,7 +129,7 @@ def aqi_category(v):
 
 
 def build_curve(ledger):
-    """Agle 24 ghante ki forecast: newest 24 origin rows, har origin ka latest model."""
+    """Forecast for the next 24 hours: the newest 24 origin rows, the latest model for every origin."""
     if not has(ledger, "run_time", "origin_time", "target_time", "metric", "forecast"):
         return None
     l = ledger.sort_values("run_time").drop_duplicates(["origin_time", "metric"], keep="last")

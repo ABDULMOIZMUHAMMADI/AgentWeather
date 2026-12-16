@@ -1,16 +1,16 @@
-"""4 agents, ek LangGraph graph mein (har ghante run hota hai, ingestion ke baad).
+"""4 agents in one LangGraph graph (runs every hour, after the ingestion).
 
-    START -> forecast -> alert -> [report agar naya alert ya 24 ghante se report nahi] -> drift -> END
+    START -> forecast -> alert -> [report if there is a new alert or no report for 24 hours] -> drift -> END
 
-State kaise "between runs" shared rehta hai: har run ki shuruaat mein `load_shared()` Feature Store ke logs
-(Forecast Ledger, alerts, reports, drift log) se pichli state uthata hai (kaun se alerts pehle hi bhej diye,
-aakhri report kab thi, aakhri training trigger kab hua). Har agent apna output wapas logs mein likhta hai.
+How state is shared "between runs": at the start of every run `load_shared()` reads the previous state from the
+Feature Store logs (Forecast Ledger, alerts, reports, drift log): which alerts were already sent,
+when the last report was written, when the last training trigger happened. Every agent writes its output back to the logs.
 
-  Forecast Agent : latest features + Model Registry ke best models -> agle 24 ghante ki forecast -> Forecast Ledger
-  Alert Agent    : FIXED rules (alert_rules.py) -> LLM se 3 audiences ke liye text (fallback: template)
-  Report Agent   : LLM se news-style report (fallback: template). Roz ek dafa + naye alert ke baad
+  Forecast Agent : latest features + best models from the Model Registry -> forecast for the next 24 hours -> Forecast Ledger
+  Alert Agent    : FIXED rules (alert_rules.py) -> LLM writes text for 3 audiences (fallback: template)
+  Report Agent   : LLM writes a news-style report (fallback: template). Once a day + after every new alert
   Drift Agent    : data drift (live vs training features, KS test) + model drift (recent error vs validation error)
-                   threshold cross ho to team ko alert (GitHub issue) aur extra training trigger
+                   if a threshold is crossed: alert the team (GitHub issue) and trigger an extra training run
 """
 import json
 import os
@@ -25,9 +25,9 @@ from langgraph.graph import END, START, StateGraph
 import modeling as M
 from alert_rules import SEV_ORDER, compass, evaluate_rules, fallback_alert_text, fmt_value, local_time
 
-DATA_DRIFT_KS = 0.50          # KS statistic is se zyada -> data drift (Sep-Dec ka mausmi farq ~0.4 tak aata hai)
-MODEL_DRIFT_RATIO = 1.5       # recent RMSE / validation RMSE is se zyada -> model drift
-MODEL_DRIFT_RATIO_RAIN = 5.0  # barish wale metrics bohat noisy hain
+DATA_DRIFT_KS = 0.50          # KS statistic above this -> data drift (the Sep-Dec seasonal difference reaches about 0.4)
+MODEL_DRIFT_RATIO = 1.5       # recent RMSE / validation RMSE above this -> model drift
+MODEL_DRIFT_RATIO_RAIN = 5.0  # rain metrics are very noisy
 MIN_DRIFT_SAMPLES = 12
 DRIFT_COOLDOWN_H = 24
 STALE_HOURS = 3
@@ -61,7 +61,7 @@ def _note(state, msg):
 
 
 def safe(name):
-    """Ek agent fail ho to baqi chalte rahein (aur fail hone ki wajah notes mein jaye)."""
+    """If one agent fails the others keep running (and the reason for the failure goes into the notes)."""
     def deco(fn):
         def wrapper(state):
             try:
@@ -73,7 +73,7 @@ def safe(name):
     return deco
 
 
-# ============================================================ shared state (logs se)
+# ============================================================ shared state (from the logs)
 def load_shared(store, now):
     alerts = store.read_log("alerts", since=now - timedelta(hours=36))
     reports = store.read_log("weather_reports", since=now - timedelta(hours=72))
@@ -93,11 +93,11 @@ def make_forecast_node(store, now):
         notes = state.get("notes", [])
         df = M.prepare(store.features(since=now - timedelta(days=14)))
         if len(df) < 48:
-            raise RuntimeError(f"features bohat kam hain ({len(df)} rows)")
+            raise RuntimeError(f"too few features ({len(df)} rows)")
         last_ts = df["timestamp"].iloc[-1]
         if now - last_ts > timedelta(hours=STALE_HOURS):
             notes = notes + [f"STALE DATA: latest feature row {last_ts:%Y-%m-%d %H:%M} UTC (ingestion fail?)"]
-        idx = np.arange(len(df) - M.HORIZON, len(df))      # newest 24 rows: target nahi, sirf forecast ke liye
+        idx = np.arange(len(df) - M.HORIZON, len(df))      # newest 24 rows: no target yet, only used for the forecast
         origins = df["timestamp"].iloc[idx].reset_index(drop=True)
         targets = origins + pd.Timedelta(hours=M.HORIZON)
 
@@ -120,7 +120,7 @@ def make_forecast_node(store, now):
                                  model_family=family, model_version=version, model_skill=meta.get("skill", np.nan)))
         curve = pd.DataFrame(curve, index=pd.DatetimeIndex(targets, name="target_time"))
 
-        # Forecast Ledger mein sirf nayi (origin, metric, model version) rows
+        # only new (origin, metric, model version) rows go into the Forecast Ledger
         ledger = pd.DataFrame(rows)
         have = store.read_log("forecast_ledger", since=now - timedelta(hours=72))
         new_rows = ledger[~ledger["id"].isin(set(have["id"]))] if len(have) else ledger
@@ -131,7 +131,7 @@ def make_forecast_node(store, now):
             wind_deg="wind_deg", precip="rain_mm_1h").items()}
         current["time"] = last_ts
         return dict(features=df, models=models, curve=curve, current=current,
-                    notes=notes + [f"forecast: {len(new_rows)} nayi ledger rows"])
+                    notes=notes + [f"forecast: {len(new_rows)} new ledger rows"])
     return node
 
 
@@ -155,7 +155,7 @@ def make_alert_node(store, llm, now):
     @safe("alert_agent")
     def node(state):
         if state.get("curve") is None:
-            return {"notes": _note(state, "alert: forecast nahi, skip")}
+            return {"notes": _note(state, "alert: no forecast, skipped")}
         alerts = evaluate_rules(state["curve"])
         known = state["shared"]["known_signatures"]
         new = [a for a in alerts if a["signature"] not in known]
@@ -233,7 +233,7 @@ def make_report_node(store, llm, now):
     @safe("report_agent")
     def node(state):
         if state.get("curve") is None:
-            return {"notes": _note(state, "report: forecast nahi, skip")}
+            return {"notes": _note(state, "report: no forecast, skipped")}
         s = curve_summary(state["curve"])
         alerts = state.get("alerts", [])
         user = ("Write ONE news-style weather report (110-170 words) for the next 24 hours, covering temperature, "
@@ -254,7 +254,7 @@ def make_report_node(store, llm, now):
 
 # ============================================================ 4) Drift Agent
 def github_trigger(reason: str):
-    """Extra training trigger (repository_dispatch) + team ko GitHub issue. Sirf GitHub Actions mein chalta hai."""
+    """Extra training trigger (repository_dispatch) + GitHub issue for the team. Only runs inside GitHub Actions."""
     import requests
     token, repo = os.getenv("GITHUB_TOKEN"), os.getenv("GITHUB_REPOSITORY")
     if not token or not repo:
@@ -287,10 +287,10 @@ def make_drift_node(store, now, trigger=github_trigger):
     def node(state):
         df, models = state.get("features"), state.get("models")
         if df is None:
-            return {"notes": _note(state, "drift: features nahi, skip")}
+            return {"notes": _note(state, "drift: no features, skipped")}
         results = []
 
-        # ---- data drift: live (aakhri 48 ghante) vs training features
+        # ---- data drift: live (last 48 hours) vs training features
         full = M.prepare(store.features())
         live_start = df["timestamp"].iloc[-LIVE_WINDOW_H]
         trained_until = None
@@ -322,7 +322,7 @@ def make_drift_node(store, now, trigger=github_trigger):
                 val_rmse = meta.get("score")
                 if len(led) < MIN_DRIFT_SAMPLES or not val_rmse or val_rmse <= 1e-6:
                     results.append(dict(metric=metric, drift_type="model", score=np.nan, threshold=np.nan, drifted=False,
-                                        detail=f"data kam ya model meta nahi (samples={len(led)})"))
+                                        detail=f"not enough data or no model meta (samples={len(led)})"))
                     continue
                 actual = by_ts[cfg["raw"]].reindex(led["target_time"]).values
                 if cfg["kind"] == "prob":
@@ -377,7 +377,7 @@ def build_graph(store, llm, now, trigger=github_trigger, force_report=False):
 
 
 def flush_llm_logs(store, llm):
-    """Har LLM call -> agent_call_log; failed calls -> failure_log bhi."""
+    """Every LLM call -> agent_call_log; failed calls -> failure_log as well."""
     if not llm.records:
         return
     calls = pd.DataFrame(llm.records)
