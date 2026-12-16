@@ -1,9 +1,9 @@
 time,target,family,skill,action,reason
-2026-12-16T09:39:48+00:00,aqi,ridge,0.7772985127702686,kept_old,new skill 0.777 >= old 0.775
-2026-12-16T09:40:01+00:00,temp,ridge,1.011395092860284,registered,skill 1.011 (old 1.018)
-2026-12-16T09:40:01+00:00,precip,ridge,0.7719704626385191,kept_old,new skill 0.772 >= old 0.749
-2026-12-16T09:40:02+00:00,rain,rf,0.7520329069468477,kept_old,new skill 0.752 >= old 0.751
-2026-12-16T09:40:03+00:00,humidity,sarimax,1.0260914443961366,kept_old,new skill 1.026 >= old 1.021
-2026-12-16T09:40:03+00:00,uv,sarimax,0.8671362426599946,kept_old,new skill 0.867 >= old 0.866
-2026-12-16T09:40:04+00:00,wind_speed,rf,0.8219727384759218,kept_old,new skill 0.822 >= old 0.815
-2026-12-16T09:40:05+00:00,wind_deg,lstm,0.9645893291730093,kept_old,new skill 0.965 >= old 0.923
+2026-12-16T16:05:51+00:00,aqi,ridge,0.7770014106397242,kept_old,new skill 0.777 >= old 0.775
+2026-12-16T16:06:09+00:00,temp,lstm,0.9831609770734844,registered,skill 0.983 (old 1.011)
+2026-12-16T16:06:10+00:00,precip,ridge,0.7710218558392695,kept_old,new skill 0.771 >= old 0.749
+2026-12-16T16:06:11+00:00,rain,rf,0.7519549458994663,kept_old,new skill 0.752 >= old 0.751
+2026-12-16T16:06:12+00:00,humidity,sarimax,1.0272659378703768,kept_old,new skill 1.027 >= old 1.021
+2026-12-16T16:06:27+00:00,uv,sarimax,0.8663693956246096,registered,skill 0.866 (old 0.866)
+2026-12-16T16:06:28+00:00,wind_speed,rf,0.8311996451424308,kept_old,new skill 0.831 >= old 0.815
+2026-12-16T16:06:29+00:00,wind_deg,ridge,0.9789568459581748,kept_old,new skill 0.979 >= old 0.923
